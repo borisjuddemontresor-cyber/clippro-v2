@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClipPro</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131926;
+      --input: #0e131f;
+      --border: #252f44;
+      --primary: #2563eb;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --danger-bg: #2a1215;
+      --danger-border: #7f1d1d;
+      --danger-text: #fca5a5;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 480px; }
+    h1 { font-size: 1.4rem; margin: 0 0 16px; text-align: center; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 6px; margin-top: 12px; }
+    label:first-child { margin-top: 0; }
+    input[type="text"], input[type="url"], select, .file-box {
+      width: 100%; background: var(--input); border: 1px solid var(--border);
+      color: var(--text); border-radius: 10px; padding: 12px; font-size: 0.95rem;
+    }
+    .divider { text-align: center; color: var(--muted); font-size: 0.8rem; margin: 12px 0 4px; }
+    button {
+      width: 100%; background: var(--primary); color: white; border: none;
+      border-radius: 10px; padding: 14px; font-size: 1rem; font-weight: 600;
+      margin-top: 18px; cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status-title { font-weight: 700; word-break: break-all; margin-bottom: 6px; }
+    .status-line { color: var(--muted); font-size: 0.95rem; margin-bottom: 10px; }
+    .error-box {
+      background: var(--danger-bg); border: 1px solid var(--danger-border);
+      color: var(--danger-text); padding: 12px; border-radius: 10px;
+      font-size: 0.85rem; line-height: 1.4; white-space: pre-wrap;
+    }
+    .clip-item {
+      background: var(--input); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-top: 10px;
+    }
+    video { width: 100%; border-radius: 8px; margin-top: 8px; background: #000; }
+    .dl-btn {
+      display: inline-block; margin-top: 8px; padding: 8px 12px;
+      background: #1e293b; color: #fff; text-decoration: none;
+      border-radius: 8px; font-size: 0.85rem; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>ClipPro</h1>
+
+    <div class="card">
+      <form id="clipForm">
+        <label for="youtube_url">Lien YouTube</label>
+        <input type="url" id="youtube_url" name="youtube_url" placeholder="https://youtu.be/..." />
+
+        <div class="divider">— OU importer un fichier vidéo local —</div>
+
+        <label for="video_file">Fichier vidéo (MP4, MOV, WEBM)</label>
+        <input class="file-box" type="file" id="video_file" name="video_file" accept="video/*" />
+
+        <label for="num_clips">Nombre de clips à extraire</label>
+        <select id="num_clips" name="num_clips">
+          <option value="1">1 clip</option>
+          <option value="2">2 clips</option>
+          <option value="3" selected>3 clips</option>
+          <option value="5">5 clips</option>
+        </select>
+
+        <label for="clip_duration">Durée max par clip</label>
+        <select id="clip_duration" name="clip_duration">
+          <option value="15">15 s</option>
+          <option value="30" selected>30 s</option>
+          <option value="45">45 s</option>
+          <option value="60">60 s</option>
+        </select>
+
+        <label for="hook_text">Accroche (optionnel)</label>
+        <input type="text" id="hook_text" name="hook_text" placeholder="Ex : LE RETOURNEMENT DE SITUATION" />
+
+        <button type="submit" id="submitBtn">Générer les clips viraux</button>
+      </form>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none;">
+      <div class="status-title" id="jobSource"></div>
+      <div class="status-line" id="jobStatus">Statut : En attente...</div>
+      <div id="errorBox" class="error-box" style="display:none;"></div>
+      <div id="clipsList"></div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("clipForm");
+    const submitBtn = document.getElementById("submitBtn");
+    const resultCard = document.getElementById("resultCard");
+    const jobSource = document.getElementById("jobSource");
+    const jobStatus = document.getElementById("jobStatus");
+    const errorBox = document.getElementById("errorBox");
+    const clipsList = document.getElementById("clipsList");
+    let pollTimer = null;
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (pollTimer) clearInterval(pollTimer);
+
+      const formData = new FormData(form);
+      const urlVal = formData.get("youtube_url").trim();
+      const fileVal = document.getElementById("video_file").files[0];
+
+      if (!urlVal && !fileVal) {
+        alert("Ajoute un lien YouTube ou sélectionne un fichier vidéo.");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = fileVal ? "Envoi du fichier en cours..." : "Lancement...";
+      resultCard.style.display = "block";
+      errorBox.style.display = "none";
+      clipsList.innerHTML = "";
+      jobSource.textContent = fileVal ? fileVal.name : urlVal;
+      jobStatus.textContent = "Statut : Envoi vers le serveur...";
+
+      try {
+        const res = await fetch("/api/generate", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Erreur serveur");
+
+        pollStatus(data.job_id);
+      } catch (err) {
+        jobStatus.textContent = "Statut : Échec";
+        errorBox.style.display = "block";
+        errorBox.textContent = err.message;
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Générer les clips viraux";
+      }
+    });
+
+    function pollStatus(jobId) {
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/status/${jobId}`);
+          const job = await res.json();
+          jobStatus.textContent = `Statut : ${job.status}`;
+
+          if (job.done) {
+            clearInterval(pollTimer);
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Générer les clips viraux";
+
+            if (job.error) {
+              errorBox.style.display = "block";
+              errorBox.textContent = job.error;
+            } else if (job.clips && job.clips.length > 0) {
+              clipsList.innerHTML = job.clips.map(c => `
+                <div class="clip-item">
+                  <strong>Clip #${c.index}</strong> (${c.start}s → ${Math.round(c.start + c.duration)}s)
+                  <video controls playsinline src="${c.url}"></video>
+                  <a class="dl-btn" href="${c.url}" download="${c.filename}">Télécharger ${c.filename}</a>
+                </div>
+              `).join("");
+            }
+          }
+        } catch (err) {}
+      }, 2500);
+    }
+  </script>
+</body>
+</html>
